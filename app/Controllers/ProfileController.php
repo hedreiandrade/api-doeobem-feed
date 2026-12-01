@@ -235,10 +235,13 @@ class ProfileController extends BaseController
     {
         $page = $request->getAttribute('page', 1);
         $perPage = $request->getAttribute('perPage', 5);
+        $userId = $request->getAttribute('user_id', false);
+
         // Verifica parâmetros obrigatórios
         if (!isset($page) || !isset($perPage)) {
             return $this->respond(['status' => 401, 'error' => 'Please provide, page and perPage'], 401);
         }
+
         $return = Posts::select([
                 'posts.id as post_id',
                 'posts.description',
@@ -281,7 +284,7 @@ class ProfileController extends BaseController
         })
         ->whereNull('posts.deleted_at')
         ->whereNull('users.deleted_at')
-        // FILTRO ALTERADO: agora inclui VÍDEOS E IMAGENS
+        // FILTRO DE VÍDEOS E IMAGENS
         ->whereRaw("media_link ~* '\\.(mp4|webm|ogg|mov|avi|wmv|flv|mkv|m4v|jpeg|jpg|gif|png|webp|bmp|svg)$'")
         ->groupBy([ 
             'posts.id',
@@ -298,6 +301,24 @@ class ProfileController extends BaseController
         ])
         ->orderBy('posts.created_at', 'desc')
         ->paginate($perPage, ['*'], 'page', $page);
+        // Obtém os IDs dos posts desta página
+        $postIds = $return->pluck('post_id')->toArray();
+        // Busca os likes do usuário atual nesses posts (APENAS likes não deletados)
+        $userLikes = [];
+        if (!empty($postIds) && $userId) {
+            $userLikes = Likes::where('user_id', $userId)
+                            ->whereIn('post_id', $postIds)
+                            ->whereNull('deleted_at')
+                            ->pluck('post_id')
+                            ->toArray();
+        }
+        // Adiciona o campo 'user_has_liked' em cada post retornado
+        foreach ($return as $post) {
+            $post->is_my_post = ($post->user_id == $userId) ? 1 : 0;
+            
+            // Verifica se o usuário atual curtiu este post (retorna 1 ou 0)
+            $post->user_has_liked = in_array($post->post_id, $userLikes) ? 1 : 0;
+        }
         return $this->respond($return);
     }
 
